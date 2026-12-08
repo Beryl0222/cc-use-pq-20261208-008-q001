@@ -39,6 +39,22 @@ npm start -- verify --file /tmp/observation.ice --proof /tmp/observation.proof
 
 可以用旧的 `--cursor` 再次检查已追加的同一文件。工具复算游标之前的完整前缀并核对摘要和收据链。截断或中途改写时返回原因。证明则固定到原先生成证明的位置，即使文件后来追加也可复核当时的覆盖。
 
+### 有界恢复与封存段
+
+几 GB 的夜采文件不能在每次重开时重扫整个已认可前缀。给 `inspect` 传入 `--seals 封存清单.json` 后，游标会额外携带三项状态：账本快照（已登记批次、出处范围和收据链）、最后不超过 1 MiB 已认可原文的尾部锚点、以及已越过的封存段版本号和摘要。
+
+封存清单结构为 `{"version":1,"name":"incoming","segments":[{"from":0,"to":613,"version":"seg-v1","hash":"小写 SHA-256"}]}`，段必须从 0 起无缝拼接，且每段结尾只能落在批次收尾边界。再次重开时：
+
+- 旧原文只重读尾部锚点（`reread` 字段给出实际重读字节数，恒不超过 1 MiB），账本从游标内快照恢复，不再扫描几 GB 前缀。
+- 已封存段的版本号或摘要与恢复记录不符时明确拒绝续接，并在错误信息里给出可以重做的字节位置；源端用新版本号标记替换件时，旧游标仍会拒绝，需从该段起点重做。
+- 未收齐的批次不会进入交接单或游标；同一批次重复恢复只保留一份登记和有序收据。
+- 游标三项有界状态（`snapshot`、`tail`、`seals`）成套出现；旧版无快照游标仍走完整前缀重放，且不能用于有界恢复或证明复核。
+
+```sh
+npm start -- inspect --file observation.ice --seals seals.json --salvage yes --save cursor.json
+npm start -- inspect --file observation.ice --seals seals.json --cursor cursor.json
+```
+
 `parts` 读取同目录下的分片清单。清单结构为 `{"version":1,"name":"incoming","parts":[{"name":"piece1","bytes":12,"hash":"小写 SHA-256"}]}`。索引内的范围用拼接后的逻辑字节坐标，返回命中的文件及文件内坐标。分片内容无法核实时整份清单退回。
 
 `receipts` 按源收尾顺序查收据。`--after` 指定上一条已检查的序号，`--limit` 限制当前页数量，也可按 `--district` 或 `--outcome` 筛选。将返回的 `next` 作为下一页参数，空值表示已到结尾。

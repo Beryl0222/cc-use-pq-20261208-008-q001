@@ -1,6 +1,6 @@
-import { FrameReader, WireError } from '../wire/frames.js';
+import { FrameReader, maximumFrame, WireError } from '../wire/frames.js';
 import { parseEvent, ProtocolError } from '../protocol/events.js';
-import { Ledger } from '../state/ledger.js';
+import { Ledger, type LedgerSnapshot } from '../state/ledger.js';
 
 export interface Fault {
   layer: 'wire' | 'protocol';
@@ -24,9 +24,9 @@ export interface Scan {
   consumed: number;
 }
 
-export function createScan() {
-  const reader = new FrameReader();
-  const ledger = new Ledger();
+export function createScan(snapshot?: LedgerSnapshot) {
+  const reader = new FrameReader(maximumFrame, snapshot?.terminalOffset ?? 0);
+  const ledger = snapshot ? Ledger.restore(snapshot) : new Ledger();
   const consume = (chunk: Uint8Array) => reader.push(chunk, frame => ledger.apply(parseEvent(frame)));
   const finish = () => { reader.finish(); ledger.finish(reader.position); };
   return { reader, ledger, consume, finish };

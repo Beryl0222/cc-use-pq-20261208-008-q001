@@ -1,5 +1,6 @@
 import { listReceipts, outcomeFor } from './view/receipts.js';
 import { inspectParts, multipartError, readManifest, sourceParts } from './protocol/manifest.js';
+import { readSealCatalog } from './protocol/seals.js';
 import { readAreas, reviewAreas } from './view/areas.js';
 import { handoff, readDesk } from './view/handoff.js';
 import { diagnose } from './view/diagnose.js';
@@ -12,7 +13,7 @@ import { json, readObject, writeExclusive, writeJson } from './replay/output.js'
 import { encodeEvents, validateChunkSize } from './run/encode.js';
 
 const commands = {
-  inspect: ['file','chunk','salvage','cursor','save'],
+  inspect: ['file','chunk','salvage','cursor','save','seals'],
   compare: ['file','first','second'],
   coverage: ['file','batch','sector','from','to','chunk'],
   evidence: ['file','batch','strip','chunk'],
@@ -77,11 +78,13 @@ async function compare(path: string, first: number, second: number) {
 }
 
 async function inspect(path: string, options: Options, chunk: number) {
-  const resume = options.has('cursor') ? parseCursor(await readObject(options.get('cursor'), 4096)) : undefined;
+  const resume = options.has('cursor') ? parseCursor(await readObject(options.get('cursor'), 16 * 1024 * 1024)) : undefined;
   const salvage = boolean(options.get('salvage','no'));
-  const report = await scanFile(path,{chunk, resume, salvage});
+  const seals = options.has('seals') ? readSealCatalog(await readObject(options.get('seals'), 4 * 1024 * 1024)) : undefined;
+  const report = await scanFile(path,{chunk, resume, salvage, seals});
   if (options.has('save')) await writeJson(options.get('save'),report.cursor);
-  return { cursor: report.cursor, failure: report.failure, received: report.consumed, newlySeen: report.newReceipts,
+  return { cursor: report.cursor, failure: report.failure, received: report.consumed,
+    reread: report.reread, newlySeen: report.newReceipts,
     summaries: report.ledger.current().map(edition => summarize(edition)) };
 }
 
